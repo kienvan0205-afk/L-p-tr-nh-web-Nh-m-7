@@ -19,7 +19,7 @@ $confirmLoginUrl = customer_login_url($projectPath . '/giỏ hàng, thanh toán/
 </head>
 <body class="pg-<?= e($trang ?? "") ?>">
 <header class="topbar"><div class="wrap">
-  <a class="logo" href="index.php">Sân Thể Thao</a>
+  <a class="logo" href="../Trang chủ banner/index.php">Sân Thể Thao</a>
   <nav class="nav" aria-label="Điều hướng">
             <a href="../chi tiết sân/dat_san.php">Đặt sân chi tiết</a>
     <a href="<?= e($isCustomer ? 'xacnhan.php' : $confirmLoginUrl) ?>"<?= $trang === 'xacnhan' ? ' class="on"' : '' ?>>Xác nhận đơn &amp; lịch sử</a>
