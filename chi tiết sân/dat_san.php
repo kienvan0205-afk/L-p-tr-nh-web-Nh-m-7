@@ -517,7 +517,7 @@ if ($reviewResult) {
         <img
             id="hinhAnhSan"
             src="<?php
-                echo h($selectedCourtData['hinh_anh_url'] ?? 'images/san-vaa.jpg');
+                echo h($selectedCourtData['hinh_anh_url'] ?? '../Trang chủ banner/images/san1.jpg');
             ?>"
             alt="Hình ảnh sân thể thao"
         >
