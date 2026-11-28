@@ -469,7 +469,7 @@ if ($reviewResult) {
 <header>
     <nav>
         <div class="menu">
-            <a href="trang-chu.php">Trang chủ</a>
+            <a href="../Trang chủ banner/index.php">Trang chủ</a>
             <a href="dat_san.php">Đặt sân</a>
             <a href="lien-he.php">Liên hệ</a>
         </div>
