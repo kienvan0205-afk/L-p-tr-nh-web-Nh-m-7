@@ -23,7 +23,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     $action = $_POST['action'] ?? '';
 
-    /* ---- Đăng xuất: hủy session rồi về trang đăng nhập ---- */
+    /* ---- Đăng xuất: hủy session rồi quay về trang chủ SportBooking ---- */
     if ($action === 'dang_xuat') {
         $_SESSION = [];
         if (ini_get('session.use_cookies')) {
@@ -31,7 +31,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             setcookie(session_name(), '', time() - 42000, $p['path'], $p['domain'], $p['secure'], $p['httponly']);
         }
         session_destroy();
-        header('Location: ' . LOGIN_URL);
+        header('Location: ../Trang chủ banner/index.php');
         exit;
     }
 
