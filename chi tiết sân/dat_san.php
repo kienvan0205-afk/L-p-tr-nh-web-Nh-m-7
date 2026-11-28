@@ -2,8 +2,16 @@
 date_default_timezone_set('Asia/Ho_Chi_Minh');
 session_start();
 require_once __DIR__ . '/db.php';
-if (!isset($_SESSION['gioHang']) || !is_array($_SESSION['gioHang'])) {
-    $_SESSION['gioHang'] = [];
+// Giỏ hàng của phân hệ chi tiết sân dùng chung bảng gio_hang với trang cart.php.
+$sessionId = session_id();
+$cartCount = 0;
+$cartCountStmt = mysqli_prepare($conn, 'SELECT COUNT(*) AS total FROM gio_hang WHERE ma_phien = ?');
+if ($cartCountStmt) {
+    mysqli_stmt_bind_param($cartCountStmt, 's', $sessionId);
+    mysqli_stmt_execute($cartCountStmt);
+    $cartCountRow = mysqli_fetch_assoc(mysqli_stmt_get_result($cartCountStmt));
+    $cartCount = (int)($cartCountRow['total'] ?? 0);
+    mysqli_stmt_close($cartCountStmt);
 }
 function h($value) {
     return htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
@@ -23,38 +31,30 @@ function court_image_url($imagePath) {
     $imagePath = trim((string)$imagePath);
 
     if ($imagePath === '') {
-        return 'images/san-vaa.jpg';
+        return '../Trang chủ banner/images/san1.jpg';
     }
-
-    // Cho phép đường dẫn ảnh từ máy chủ bên ngoài.
     if (preg_match('~^https?://~i', $imagePath)) {
         return $imagePath;
     }
 
     $imagePath = str_replace('\\', '/', $imagePath);
-
-    // Chuyển đường dẫn tuyệt đối của XAMPP về đường dẫn tương đối website.
     $projectMarker = '/dat-san/';
     $markerPosition = stripos($imagePath, $projectMarker);
     if ($markerPosition !== false) {
         $imagePath = substr($imagePath, $markerPosition + strlen($projectMarker));
     }
-
     $imagePath = ltrim($imagePath, '/');
 
-    // Nếu database chỉ lưu tên file thì mặc định ảnh nằm trong images/.
     if (strpos($imagePath, '/') === false) {
         $imagePath = 'images/' . $imagePath;
     }
-
-    // Không cho phép đường dẫn thoát ra ngoài thư mục dự án.
     if (strpos($imagePath, '../') !== false || $imagePath === '') {
-        return 'images/san-vaa.jpg';
+        return '../Trang chủ banner/images/san1.jpg';
     }
 
-    return $imagePath;
+    // Ảnh sân của dự án hiện được lưu trong Trang chủ banner/images/.
+    return '../Trang chủ banner/' . $imagePath;
 }
-
 function flash($message, $type = 'success') {
     $_SESSION['flash'] = [
         'message' => $message,
@@ -209,7 +209,7 @@ if ($courtResult) {
 $priceData = [];
 $priceResult = mysqli_query(
     $conn,
-    "SELECT ma_san, gio_bat_dau, gio_ket_thuc, gia_moi_gio
+    "SELECT ma_khung_gio, ma_san, gio_bat_dau, gio_ket_thuc, gia_moi_gio, trang_thai
      FROM khung_gio
      WHERE gio_bat_dau IS NOT NULL
        AND gio_ket_thuc IS NOT NULL
@@ -222,9 +222,11 @@ if ($priceResult) {
             $priceData[$courtId] = [];
         }
         $priceData[$courtId][] = [
+            'slot_id' => (int)$row['ma_khung_gio'],
             'start' => substr($row['gio_bat_dau'], 0, 5),
             'end' => substr($row['gio_ket_thuc'], 0, 5),
-            'price' => (float)$row['gia_moi_gio']
+            'price' => (float)$row['gia_moi_gio'],
+            'status' => (string)$row['trang_thai']
         ];
     }
 }
@@ -306,99 +308,126 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             redirect_self($selectedCourt);
         }
 
-        if ($action === 'add') {
-            $courtFound = false;
-            foreach ($courts as $court) {
-                if ((int)$court['ma_san'] === $selectedCourt) {
-                    $courtFound = true;
-                    break;
-                }
-            }
-            if (!$courtFound) {
-                throw new Exception('Vui lòng chọn sân đang hoạt động.');
-            }
+        if ($action === 'add' || $action === 'quick_checkout') {
+            $slotId = (int)($_POST['ma_khung_gio'] ?? 0);
             $dateObj = DateTime::createFromFormat('Y-m-d', $date);
-            if (
-                !$dateObj
-                || $dateObj->format('Y-m-d') !== $date
-                || $date < date('Y-m-d')
-            ) {
+            if (!$dateObj || $dateObj->format('Y-m-d') !== $date || $date < date('Y-m-d')) {
                 throw new Exception('Ngày đặt không hợp lệ hoặc đã qua.');
             }
-            if (
-                !preg_match('/^\d{2}:\d{2}$/', $start)
-                || !preg_match('/^\d{2}:\d{2}$/', $end)
-            ) {
-                throw new Exception('Vui lòng chọn giờ bắt đầu và giờ kết thúc.');
+
+            $slotStmt = mysqli_prepare(
+                $conn,
+                'SELECT ma_khung_gio, ma_san, gio_bat_dau, gio_ket_thuc, gia_moi_gio, trang_thai
+                 FROM khung_gio WHERE ma_khung_gio = ? AND ma_san = ? LIMIT 1'
+            );
+            if (!$slotStmt) {
+                throw new Exception('Không thể đọc khung giờ từ cơ sở dữ liệu.');
             }
-            $startMinutes = time_to_minutes($start);
-            $endMinutes = time_to_minutes($end);
-            if (
-                $startMinutes < 360
-                || $endMinutes > 1380
-                || $endMinutes <= $startMinutes
-                || $startMinutes % 30 !== 0
-                || $endMinutes % 30 !== 0
-            ) {
-                throw new Exception('Vui lòng chọn giờ hợp lệ từ 06:00 đến 23:00, cách nhau 30 phút.');
+            mysqli_stmt_bind_param($slotStmt, 'ii', $slotId, $selectedCourt);
+            mysqli_stmt_execute($slotStmt);
+            $slot = mysqli_fetch_assoc(mysqli_stmt_get_result($slotStmt));
+            mysqli_stmt_close($slotStmt);
+
+            if (!$slot) {
+                throw new Exception('Khung giờ không tồn tại hoặc không thuộc sân đang chọn.');
             }
+            if ((string)$slot['trang_thai'] !== 'Trống') {
+                throw new Exception('Khung giờ này hiện không nhận đặt. Vui lòng chọn khung khác.');
+            }
+
+            $slotStart = substr($slot['gio_bat_dau'], 0, 5);
+            $slotEnd = substr($slot['gio_ket_thuc'], 0, 5);
+            if ($start !== $slotStart || $end !== $slotEnd) {
+                throw new Exception('Vui lòng chọn đúng một khung giờ có trong bảng giá.');
+            }
+
             if ($date === date('Y-m-d')) {
                 $currentMinutes = ((int)date('H') * 60) + (int)date('i');
-                if ($startMinutes <= $currentMinutes) {
+                if (time_to_minutes($slotStart) <= $currentMinutes) {
                     throw new Exception('Giờ bắt đầu phải muộn hơn thời điểm hiện tại.');
                 }
             }
-            if (
-                booking_conflict(
-                    $conn,
-                    $selectedCourt,
-                    $date,
-                    $start . ':00',
-                    $end . ':00'
-                )
-            ) {
-                throw new Exception('Sân đã có đơn đặt trong khung giờ này. Vui lòng chọn giờ khác.');
-            }
-            if (
-                cart_conflict(
-                    $_SESSION['gioHang'],
-                    $selectedCourt,
-                    $date,
-                    $start,
-                    $end
-                )
-            ) {
-                throw new Exception('Khung giờ này đã có trong giỏ hàng.');
-            }
-            $previewPrice = calculate_price(
+
+            // Kiểm tra các đơn đã đặt có khung giờ chồng lấn với khung đang chọn hay không.
+            $conflictStmt = mysqli_prepare(
                 $conn,
-                $selectedCourt,
-                $start . ':00',
-                $end . ':00'
+                "SELECT COUNT(*) AS total
+                 FROM chitietdondatsan ct
+                 INNER JOIN dondatsan d ON d.idDon = ct.idDon
+                 INNER JOIN khung_gio booked ON booked.ma_khung_gio = ct.ma_khung_gio
+                 WHERE booked.ma_san = ?
+                   AND ct.ngay_choi = ?
+                   AND d.TrangThai <> 3
+                   AND booked.gio_bat_dau < ?
+                   AND booked.gio_ket_thuc > ?"
             );
-            $courtName = '';
-            foreach ($courts as $court) {
-                if ((int)$court['ma_san'] === $selectedCourt) {
-                    $courtName = !empty($court['ten_san'])
-                        ? $court['ten_san']
-                        : $court['loai_san'];
-                    $courtName .= ' - ' . $court['kieu_san'];
-                    break;
-                }
+            if (!$conflictStmt) {
+                throw new Exception('Không thể kiểm tra lịch sân đã đặt.');
             }
-            $_SESSION['gioHang'][] = [
-                'ma_san' => $selectedCourt,
-                'ten_san' => $courtName,
-                'ngay' => $date,
-                'gio_bat_dau' => $start,
-                'gio_ket_thuc' => $end,
-                'so_gio' => (
-                    time_to_minutes($end) - time_to_minutes($start)
-                ) / 60,
-                'gia_tien' => $previewPrice
+            mysqli_stmt_bind_param($conflictStmt, 'isss', $selectedCourt, $date, $slotEnd, $slotStart);
+            mysqli_stmt_execute($conflictStmt);
+            $conflictRow = mysqli_fetch_assoc(mysqli_stmt_get_result($conflictStmt));
+            mysqli_stmt_close($conflictStmt);
+            if ((int)($conflictRow['total'] ?? 0) > 0) {
+                throw new Exception('Khung giờ này đã có khách đặt. Vui lòng chọn khung khác.');
+            }
+
+            // Không cho thêm trùng cùng khung giờ/ngày trong giỏ hàng của phiên hiện tại.
+            $duplicateStmt = mysqli_prepare(
+                $conn,
+                'SELECT COUNT(*) AS total FROM gio_hang WHERE ma_phien = ? AND ma_khung_gio = ? AND ngay_choi = ?'
+            );
+            if (!$duplicateStmt) {
+                throw new Exception('Không thể kiểm tra giỏ hàng.');
+            }
+            mysqli_stmt_bind_param($duplicateStmt, 'sis', $sessionId, $slotId, $date);
+            mysqli_stmt_execute($duplicateStmt);
+            $duplicateRow = mysqli_fetch_assoc(mysqli_stmt_get_result($duplicateStmt));
+            mysqli_stmt_close($duplicateStmt);
+            if ((int)($duplicateRow['total'] ?? 0) > 0) {
+                throw new Exception('Khung giờ này đã có trong giỏ hàng của bạn.');
+            }
+
+            // Ghi vào cùng bảng gio_hang mà cart.php và xacnhan.php đang sử dụng.
+            $insertStmt = mysqli_prepare(
+                $conn,
+                'INSERT INTO gio_hang (ma_phien, ma_san, ma_khung_gio, ngay_choi) VALUES (?, ?, ?, ?)'
+            );
+            if (!$insertStmt) {
+                throw new Exception('Không thể chuẩn bị thêm sân vào giỏ hàng.');
+            }
+            mysqli_stmt_bind_param($insertStmt, 'siis', $sessionId, $selectedCourt, $slotId, $date);
+            if (!mysqli_stmt_execute($insertStmt)) {
+                $insertError = mysqli_stmt_error($insertStmt);
+                mysqli_stmt_close($insertStmt);
+                throw new Exception('Không thể thêm sân vào giỏ hàng: ' . $insertError);
+            }
+            $newCartId = (int)mysqli_insert_id($conn);
+            mysqli_stmt_close($insertStmt);
+            $cartCount++;
+
+            $isCustomer = ($_SESSION['vai_tro'] ?? '') === 'Khách hàng'
+                && (int)($_SESSION['idKH'] ?? 0) > 0;
+
+            if ($action === 'quick_checkout' && $isCustomer) {
+                // Mở thẳng bước xác nhận đơn với đúng dòng giỏ hàng vừa tạo.
+                echo '<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>Đang chuyển đến thanh toán</title></head><body>';
+                echo '<form id="quickCheckoutForm" method="post" action="../giỏ hàng, thanh toán/xacnhan.php">';
+                echo '<input type="hidden" name="ids[]" value="' . $newCartId . '">';
+                echo '</form><script>document.getElementById("quickCheckoutForm").submit();</script>';
+                echo '</body></html>';
+                exit;
+            }
+
+            $_SESSION['flash'] = [
+                'msg' => $action === 'quick_checkout'
+                    ? 'Sân đã được thêm vào giỏ hàng. Vui lòng đăng nhập để tiếp tục thanh toán.'
+                    : 'Đã thêm sân vào giỏ hàng.',
+                'type' => 'ok'
             ];
-            flash('Đã thêm sân vào giỏ hàng.');
-            redirect_self($selectedCourt);
+            // Trang giỏ hàng dùng chung bảng gio_hang; khách chưa đăng nhập sẽ được yêu cầu đăng nhập tại đây.
+            header('Location: ../giỏ hàng, thanh toán/cart.php');
+            exit;
         }
     } catch (Throwable $e) {
         $notice = [
@@ -476,10 +505,10 @@ if ($reviewResult) {
     </nav>
 </header>
 <!-- NÚT GIỎ HÀNG NỔI -->
-<a href="#gioHang" class="gio-hang" id="gioHang">
+<a href="../giỏ hàng, thanh toán/cart.php" class="gio-hang" id="gioHang">
     🛒 Giỏ hàng
     <span>
-        <?php echo count($_SESSION['gioHang']); ?>
+        <?php echo (int)$cartCount; ?>
     </span>
 </a>
 <!-- THÔNG TIN SÂN ĐƯỢC CHỌN -->
@@ -600,24 +629,12 @@ if ($reviewResult) {
         <h3>Chọn giờ</h3>
         <label for="gioBatDau">Giờ bắt đầu</label>
         <select id="gioBatDau" name="gioBatDau" form="formDatSan" required>
-            <option value="">-- Chọn giờ --</option>
-            <?php for ($i = 360; $i <= 1350; $i += 30):
-                $v = sprintf('%02d:%02d', floor($i / 60), $i % 60); ?>
-                <option value="<?php echo $v; ?>" <?php echo $start === $v ? 'selected' : ''; ?>>
-                    <?php echo $v; ?>
-                </option>
-            <?php endfor; ?>
+            <option value="">-- Chọn khung giờ có sẵn --</option>
         </select>
 
         <label for="gioKetThuc">Giờ kết thúc</label>
         <select id="gioKetThuc" name="gioKetThuc" form="formDatSan" required>
-            <option value="">-- Chọn giờ --</option>
-            <?php for ($i = 390; $i <= 1380; $i += 30):
-                $v = sprintf('%02d:%02d', floor($i / 60), $i % 60); ?>
-                <option value="<?php echo $v; ?>" <?php echo $end === $v ? 'selected' : ''; ?>>
-                    <?php echo $v; ?>
-                </option>
-            <?php endfor; ?>
+            <option value="">-- Chọn giờ kết thúc --</option>
         </select>
     </div>
 
@@ -631,7 +648,8 @@ if ($reviewResult) {
 <!-- THANH TỔNG KẾT -->
 <div class="tong-ket">
     <form method="post" id="formDatSan">
-        <input type="hidden" name="action" value="add">
+        <input type="hidden" name="action" id="actionDatSan" value="add">
+        <input type="hidden" name="ma_khung_gio" id="maKhungGioHidden" value="">
         <input
             type="hidden"
             name="ma_san"
@@ -669,14 +687,15 @@ if ($reviewResult) {
             <strong id="hienThiThanhTien">0đ</strong>
         </div>
         <div class="nut-thanh-toan">
-            <button type="submit" class="nut-chon">
+            <button type="submit" class="nut-chon" id="btnThemGio" disabled>
                 Thêm vào giỏ hàng
             </button>
             <button
-                type="button"
+                type="submit"
                 class="nut-thanh-toan-nhanh"
+                id="btnThanhToanNhanh"
                 disabled
-                title="Chức năng thanh toán sẽ được kết nối ở bước xử lý đơn hàng"
+                title="Thêm khung giờ này vào giỏ hàng và chuyển đến bước xác nhận đơn"
             >
                 Thanh toán nhanh
             </button>
@@ -811,7 +830,7 @@ var priceData = <?php
     var maSan = document.getElementById('maSanGioiThieu');
     var moTaSan = document.getElementById('moTaSanGioiThieu');
     var diaChiSan = document.getElementById('diaChiSanGioiThieu');
-    var fallbackImage = 'images/san-vaa.jpg';
+    var fallbackImage = '../Trang chủ banner/images/san1.jpg';
     function capNhatThongTinSan() {
         var courtId = selectSan.value;
         var court = courtData.find(function (item) {
@@ -842,7 +861,7 @@ var priceData = <?php
 })();
 /*
 |--------------------------------------------------------------------------
-| CẬP NHẬT BẢNG GIÁ VÀ TÍNH TIỀN - CHỈ NGÀY THƯỜNG
+| CHỌN ĐÚNG KHUNG GIỜ ĐÃ KHAI BÁO TRONG DATABASE
 |--------------------------------------------------------------------------
 */
 (function () {
@@ -858,6 +877,10 @@ var priceData = <?php
     var noiDungBangGia = document.getElementById('noiDungBangGia');
     var thongBaoGia = document.getElementById('thongBaoGia');
     var maSanHidden = document.getElementById('maSanHidden');
+    var maKhungGioHidden = document.getElementById('maKhungGioHidden');
+    var btnAdd = document.getElementById('btnThemGio');
+    var btnQuick = document.getElementById('btnThanhToanNhanh');
+
     function toMinutes(time) {
         if (!time) return 0;
         var parts = time.split(':');
@@ -867,114 +890,113 @@ var priceData = <?php
         return Math.round(value).toLocaleString('vi-VN') + 'đ';
     }
     function formatHours(value) {
-        return Number.isInteger(value)
-            ? value + ' giờ'
-            : value.toLocaleString('vi-VN') + ' giờ';
+        return Number.isInteger(value) ? value + ' giờ' : value.toLocaleString('vi-VN') + ' giờ';
     }
-    function calculateSelectedPrice() {
-        var courtId = selectSan.value;
-        var start = gioBatDau.value;
-        var end = gioKetThuc.value;
-        var startMinutes = toMinutes(start);
-        var endMinutes = toMinutes(end);
-        if (!courtId || !start || !end || endMinutes <= startMinutes) {
-            hienThiSoGio.textContent = '0 giờ';
-            hienThiThanhTien.textContent = '0đ';
-            thongBaoGia.textContent = '';
-            return;
-        }
-        var totalMinutes = endMinutes - startMinutes;
-        var totalHours = totalMinutes / 60;
-        hienThiSoGio.textContent = formatHours(totalHours);
-        var bands = priceData[courtId];
-        if (!bands || bands.length === 0) {
-            hienThiThanhTien.textContent = 'Chưa có giá';
-            thongBaoGia.textContent =
-                'Sân này chưa có bảng giá ngày thường.';
-            return;
-        }
-        var cursor = startMinutes;
-        var total = 0;
-        while (cursor < endMinutes) {
-            var matched = false;
-            for (var i = 0; i < bands.length; i++) {
-                var bandStart = toMinutes(bands[i].start);
-                var bandEnd = toMinutes(bands[i].end);
-                if (cursor >= bandStart && cursor < bandEnd) {
-                    var segmentEnd = Math.min(endMinutes, bandEnd);
-                    var hours = (segmentEnd - cursor) / 60;
-                    total += hours * Number(bands[i].price);
-                    cursor = segmentEnd;
-                    matched = true;
-                    break;
-                }
-            }
-            if (!matched) {
-                hienThiThanhTien.textContent = 'Chưa có giá';
-                thongBaoGia.textContent =
-                    'Khung giờ đã chọn chưa có giá trong bảng khung_gio.';
-                return;
-            }
-        }
-        hienThiThanhTien.textContent = formatMoney(total);
-        thongBaoGia.textContent = '';
+    function slotsForCourt() {
+        return (priceData[String(selectSan.value)] || []).filter(function (slot) {
+            return slot.status === 'Trống';
+        });
     }
     function updatePriceTable() {
-        var courtId = selectSan.value;
-        var bands = priceData[courtId];
-        if (!courtId) {
-            noiDungBangGia.innerHTML =
-                '<p>Vui lòng chọn sân để xem bảng giá.</p>';
+        var bands = priceData[String(selectSan.value)] || [];
+        if (!selectSan.value) {
+            noiDungBangGia.innerHTML = '<p>Vui lòng chọn sân để xem bảng giá.</p>';
             return;
         }
-        if (!bands || bands.length === 0) {
-            noiDungBangGia.innerHTML =
-                '<p>Chưa có bảng giá ngày thường cho sân này.</p>';
+        if (!bands.length) {
+            noiDungBangGia.innerHTML = '<p>Chưa có bảng giá cho sân này.</p>';
             return;
         }
-        // Gom các khung giờ có cùng mức giá thành một nhóm.
-        var groups = {};
-        bands.forEach(function (band) {
-            var priceKey = String(Math.round(Number(band.price) * 100) / 100);
-            if (!groups[priceKey]) {
-                groups[priceKey] = { price: Number(band.price), times: [] };
-            }
-            groups[priceKey].times.push(band.start + ' - ' + band.end);
-        });
-
         var html = '';
-        Object.keys(groups).forEach(function (key) {
-            var group = groups[key];
-            html += '<div class="nhom-gia">'
-                + '<div class="nhom-gia-thoigian">'
-                + group.times.join('<br>')
-                + '</div>'
-                + '<strong class="nhom-gia-tien">'
-                + formatMoney(group.price)
-                + '/giờ</strong>'
-                + '</div>';
+        bands.forEach(function (slot) {
+            html += '<div class="nhom-gia"><div class="nhom-gia-thoigian">'
+                + slot.start + ' - ' + slot.end
+                + (slot.status !== 'Trống' ? ' (' + slot.status + ')' : '')
+                + '</div><strong class="nhom-gia-tien">'
+                + formatMoney(Number(slot.price)) + '/giờ</strong></div>';
         });
         noiDungBangGia.innerHTML = html;
     }
-    function capNhatLuaChon() {
+    function updateEndOptions(preferredEnd) {
+        var candidates = slotsForCourt().filter(function (slot) {
+            return slot.start === gioBatDau.value;
+        });
+        gioKetThuc.innerHTML = '<option value="">-- Chọn giờ kết thúc --</option>';
+        candidates.forEach(function (slot) {
+            var option = document.createElement('option');
+            option.value = slot.end;
+            option.textContent = slot.end;
+            gioKetThuc.appendChild(option);
+        });
+        if (preferredEnd && candidates.some(function (slot) { return slot.end === preferredEnd; })) {
+            gioKetThuc.value = preferredEnd;
+        } else if (candidates.length) {
+            gioKetThuc.value = candidates[0].end;
+        }
+    }
+    function rebuildStartOptions() {
+        var previousStart = gioBatDau.value;
+        gioBatDau.innerHTML = '<option value="">-- Chọn khung giờ có sẵn --</option>';
+        var slots = slotsForCourt();
+        var starts = [];
+        slots.forEach(function (slot) {
+            if (starts.indexOf(slot.start) === -1) starts.push(slot.start);
+        });
+        starts.sort();
+        starts.forEach(function (time) {
+            var option = document.createElement('option');
+            option.value = time;
+            option.textContent = time;
+            gioBatDau.appendChild(option);
+        });
+        if (starts.indexOf(previousStart) !== -1) gioBatDau.value = previousStart;
+        else if (starts.length) gioBatDau.value = starts[0];
+        updateEndOptions();
+    }
+    function calculateSelectedPrice() {
+        var start = gioBatDau.value;
+        var end = gioKetThuc.value;
+        var slot = slotsForCourt().find(function (item) {
+            return item.start === start && item.end === end;
+        });
+        if (!slot) {
+            hienThiSoGio.textContent = '0 giờ';
+            hienThiThanhTien.textContent = 'Chưa có giá';
+            maKhungGioHidden.value = '';
+            btnAdd.disabled = true;
+            btnQuick.disabled = true;
+            thongBaoGia.textContent = slotsForCourt().length
+                ? 'Vui lòng chọn một khung giờ đang trống trong bảng giá.'
+                : 'Sân này chưa có khung giờ đang mở trong cơ sở dữ liệu.';
+            return;
+        }
+        var hours = (toMinutes(end) - toMinutes(start)) / 60;
+        hienThiSoGio.textContent = formatHours(hours);
+        hienThiThanhTien.textContent = formatMoney(hours * Number(slot.price));
+        maKhungGioHidden.value = slot.slot_id;
+        btnAdd.disabled = false;
+        btnQuick.disabled = false;
+        thongBaoGia.textContent = '';
+    }
+    function updateSummary() {
         var option = selectSan.options[selectSan.selectedIndex];
-        hienThiSan.textContent =
-            selectSan.value ? option.text : 'Chưa chọn';
+        hienThiSan.textContent = selectSan.value ? option.text : 'Chưa chọn';
         maSanHidden.value = selectSan.value;
-        hienThiNgay.textContent =
-            ngay.value || 'Chưa chọn';
-        hienThiGio.textContent =
-            (gioBatDau.value || '--:--')
-            + ' – '
-            + (gioKetThuc.value || '--:--');
-        updatePriceTable();
+        hienThiNgay.textContent = ngay.value || 'Chưa chọn';
+        hienThiGio.textContent = (gioBatDau.value || '--:--') + ' – ' + (gioKetThuc.value || '--:--');
         calculateSelectedPrice();
     }
-    selectSan.addEventListener('change', capNhatLuaChon);
-    ngay.addEventListener('change', capNhatLuaChon);
-    gioBatDau.addEventListener('change', capNhatLuaChon);
-    gioKetThuc.addEventListener('change', capNhatLuaChon);
-    capNhatLuaChon();
+    function refresh() {
+        updatePriceTable();
+        rebuildStartOptions();
+        updateSummary();
+    }
+
+    selectSan.addEventListener('change', refresh);
+    ngay.addEventListener('change', updateSummary);
+    gioBatDau.addEventListener('change', function () { updateEndOptions(); updateSummary(); });
+    gioKetThuc.addEventListener('change', updateSummary);
+    refresh();
 })();
 /*
 |--------------------------------------------------------------------------
@@ -985,21 +1007,24 @@ var priceData = <?php
     var form = document.getElementById('formDatSan');
     if (!form) return;
     var submitting = false;
+    var actionInput = document.getElementById('actionDatSan');
     form.addEventListener('submit', function (event) {
         if (submitting) return;
         var button = event.submitter;
-        if (
-            !button
-            || button.textContent.indexOf('Thêm vào giỏ') === -1
-        ) {
+        if (!button) return;
+        event.preventDefault();
+        actionInput.value = button.id === 'btnThanhToanNhanh' ? 'quick_checkout' : 'add';
+
+        // Thanh toán nhanh: ghi giỏ hàng rồi chuyển thẳng tới bước xác nhận đơn.
+        if (button.id === 'btnThanhToanNhanh') {
+            submitting = true;
+            form.submit();
             return;
         }
-        event.preventDefault();
+
         var cart = document.querySelector('.gio-hang');
         var buttonRect = button.getBoundingClientRect();
-        var cartRect = cart
-            ? cart.getBoundingClientRect()
-            : null;
+        var cartRect = cart ? cart.getBoundingClientRect() : null;
         if (!cartRect) {
             submitting = true;
             form.submit();
@@ -1021,7 +1046,7 @@ var priceData = <?php
             dot.remove();
             submitting = true;
             form.submit();
-        }, 600);
+        }, 450);
     });
 })();
 
