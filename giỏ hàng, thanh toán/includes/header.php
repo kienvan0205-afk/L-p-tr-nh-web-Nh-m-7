@@ -21,7 +21,6 @@ $confirmLoginUrl = customer_login_url($projectPath . '/giỏ hàng, thanh toán/
 <header class="topbar"><div class="wrap">
   <a class="logo" href="index.php">Sân Thể Thao</a>
   <nav class="nav" aria-label="Điều hướng">
-    <a href="index.php"<?= $trang === 'home' ? ' class="on"' : '' ?>>Danh sách sân</a>
             <a href="../chi tiết sân/dat_san.php">Đặt sân chi tiết</a>
     <a href="<?= e($isCustomer ? 'xacnhan.php' : $confirmLoginUrl) ?>"<?= $trang === 'xacnhan' ? ' class="on"' : '' ?>>Xác nhận đơn &amp; lịch sử</a>
     <a class="cart-link<?= $trang === 'cart' ? ' on' : '' ?>" href="<?= e($isCustomer ? 'cart.php' : $cartLoginUrl) ?>">Giỏ hàng<?php if ($n_cart && $isCustomer): ?><span class="badge"><?= $n_cart ?></span><?php endif; ?></a>

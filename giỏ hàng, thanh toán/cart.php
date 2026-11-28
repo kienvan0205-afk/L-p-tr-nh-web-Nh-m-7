@@ -58,7 +58,17 @@ function san_tag(string $loai): string {
     <div class="cart-row">
       <div><input type="checkbox" class="item-check" name="ids[]" value="<?= (int)$it['idGH'] ?>" data-price="<?= $it['price'] ?>" aria-label="Chọn <?= e($it['loai_san']) ?>"></div>
       <div class="cname">
-        <div class="tile"><?= e(san_tag($it['loai_san'])) ?></div>
+
+    <img
+        class="thumb"
+        style="width:84px;height:62px;object-fit:cover;border-radius:8px;flex:none"
+        src="<?= e(san_image_url($it['hinh_anh'] ?? '')) ?>"
+        alt="<?= e($it['loai_san']) ?>"
+        loading="lazy"
+        onerror="this.onerror=null;this.src='../Trang chủ banner/images/san1.jpg';"
+    >
+
+    <div class="tile"><?= e(san_tag($it['loai_san'])) ?></div>
         <div style="min-width:0"><b><?= e($it['loai_san']) ?></b><div class="muted">Sân #<?= (int)$it['ma_san'] ?></div></div>
       </div>
       <div><?= date('d/m/Y', strtotime($it['ngay_choi'])) ?>
