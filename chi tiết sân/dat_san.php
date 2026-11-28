@@ -419,13 +419,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 exit;
             }
 
+            // Thêm vào giỏ hàng: ở lại trang chi tiết, hiển thị thông báo và cập nhật badge sau redirect.
+            if ($action === 'add') {
+                flash('Đã thêm sân vào giỏ hàng.', 'success');
+                redirect_self($selectedCourt);
+            }
+
+            // Thanh toán nhanh chưa đăng nhập: yêu cầu đăng nhập qua trang giỏ hàng như luồng hiện tại.
             $_SESSION['flash'] = [
-                'msg' => $action === 'quick_checkout'
-                    ? 'Sân đã được thêm vào giỏ hàng. Vui lòng đăng nhập để tiếp tục thanh toán.'
-                    : 'Đã thêm sân vào giỏ hàng.',
+                'msg' => 'Sân đã được thêm vào giỏ hàng. Vui lòng đăng nhập để tiếp tục thanh toán.',
                 'type' => 'ok'
             ];
-            // Trang giỏ hàng dùng chung bảng gio_hang; khách chưa đăng nhập sẽ được yêu cầu đăng nhập tại đây.
             header('Location: ../giỏ hàng, thanh toán/cart.php');
             exit;
         }
