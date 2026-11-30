@@ -313,6 +313,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         if ($action === 'add' || $action === 'quick_checkout') {
+            // BẮT BUỘC đăng nhập tài khoản khách hàng trước mọi thao tác đặt sân.
+            // Kiểm tra ở phía máy chủ để không thể vượt qua bằng cách tự gửi POST/AJAX.
+            $isCustomer = ($_SESSION['vai_tro'] ?? '') === 'Khách hàng'
+                && (int)($_SESSION['idKH'] ?? 0) > 0;
+
+            if (!$isCustomer) {
+                $scriptPath = $_SERVER['SCRIPT_NAME'] ?? '/chi tiết sân/dat_san.php';
+                $returnPath = $scriptPath
+                    . '?ma_san=' . $selectedCourt
+                    . '&ngay=' . rawurlencode($date);
+                $loginUrl = '../Đăng nhập/dangnhap.php?notice=book&return=' . rawurlencode($returnPath);
+
+                if ($isAjaxRequest) {
+                    http_response_code(401);
+                    header('Content-Type: application/json; charset=utf-8');
+                    echo json_encode([
+                        'success' => false,
+                        'message' => 'Bạn cần đăng nhập tài khoản khách hàng để đặt sân.',
+                        'redirect' => $loginUrl
+                    ], JSON_UNESCAPED_UNICODE);
+                    exit;
+                }
+
+                header('Location: ' . $loginUrl);
+                exit;
+            }
+
             $slotId = (int)($_POST['ma_khung_gio'] ?? 0);
             $dateObj = DateTime::createFromFormat('Y-m-d', $date);
             if (!$dateObj || $dateObj->format('Y-m-d') !== $date || $date < date('Y-m-d')) {
@@ -410,10 +437,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             mysqli_stmt_close($insertStmt);
             $cartCount++;
 
-            $isCustomer = ($_SESSION['vai_tro'] ?? '') === 'Khách hàng'
-                && (int)($_SESSION['idKH'] ?? 0) > 0;
-
-            if ($action === 'quick_checkout' && $isCustomer) {
+            if ($action === 'quick_checkout') {
                 // Mở thẳng bước xác nhận đơn với đúng dòng giỏ hàng vừa tạo.
                 echo '<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>Đang chuyển đến thanh toán</title></head><body>';
                 echo '<form id="quickCheckoutForm" method="post" action="../giỏ hàng, thanh toán/xacnhan.php">';
@@ -518,7 +542,7 @@ if ($reviewResult) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Đặt sân thể thao VAA</title>
-    <link rel="stylesheet" href="style_dat_san1.css?v=20261130-ajax-cart-image">
+    <link rel="stylesheet" href="style_dat_san1.css?v=20261130-auth-booking">
 </head>
 <body>
 <header>
@@ -1110,6 +1134,14 @@ var priceData = <?php
             });
 
             var data = await response.json();
+
+            // Máy chủ từ chối thao tác vì chưa đăng nhập: chuyển đến đăng nhập,
+            // sau đó quay lại đúng sân/ngày đã chọn.
+            if (response.status === 401 && data.redirect) {
+                window.location.assign(data.redirect);
+                return;
+            }
+
             if (!response.ok || !data.success) {
                 throw new Error(data.message || 'Không thể thêm sân vào giỏ hàng.');
             }
