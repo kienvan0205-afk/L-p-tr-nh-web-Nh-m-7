@@ -37,7 +37,7 @@ function court_image_url($imagePath) {
         return $imagePath;
     }
 
-    $path = str_replace('\\\\', '/', $imagePath);
+    $path = str_replace('\\', '/', $imagePath);
     $base = basename($path);
 
     // Ảnh tải lên từ trang quản lý chủ sân được lưu tại admin/uploads/san/.
