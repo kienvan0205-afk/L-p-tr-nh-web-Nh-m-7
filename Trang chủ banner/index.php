@@ -20,7 +20,7 @@ function public_court_image_url($storedPath, int $courtId = 1): string {
     if ($storedPath === '') return $fallback;
     if (preg_match('~^https?://~i', $storedPath)) return $storedPath;
 
-    $path = str_replace('\\\\', '/', $storedPath);
+    $path = str_replace('\\', '/', $storedPath);
     $base = basename($path);
 
     // Tên file do admin/db.php sinh ra khi upload: 24 ký tự hex + phần mở rộng.
