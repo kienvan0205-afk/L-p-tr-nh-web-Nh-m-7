@@ -37,23 +37,26 @@ function court_image_url($imagePath) {
         return $imagePath;
     }
 
-    $imagePath = str_replace('\\', '/', $imagePath);
-    $projectMarker = '/dat-san/';
-    $markerPosition = stripos($imagePath, $projectMarker);
-    if ($markerPosition !== false) {
-        $imagePath = substr($imagePath, $markerPosition + strlen($projectMarker));
-    }
-    $imagePath = ltrim($imagePath, '/');
+    $path = str_replace('\\\\', '/', $imagePath);
+    $base = basename($path);
 
-    if (strpos($imagePath, '/') === false) {
-        $imagePath = 'images/' . $imagePath;
+    // Ảnh tải lên từ trang quản lý chủ sân được lưu tại admin/uploads/san/.
+    if (preg_match('/^[a-f0-9]{24}\\.(jpg|png|webp)$/i', $base)) {
+        return '../admin/uploads/san/' . rawurlencode($base);
     }
-    if (strpos($imagePath, '../') !== false || $imagePath === '') {
-        return '../Trang chủ banner/images/san1.jpg';
+    if (preg_match('~(?:^|/)uploads/san/([^/]+)$~i', $path, $m)) {
+        return '../admin/uploads/san/' . rawurlencode(basename($m[1]));
     }
 
-    // Ảnh sân của dự án hiện được lưu trong Trang chủ banner/images/.
-    return '../Trang chủ banner/' . $imagePath;
+    // Tương thích với ảnh mẫu đã có trong Trang chủ banner/images/.
+    if (preg_match('~^images/[a-zA-Z0-9_.-]+$~', $path)) {
+        return '../Trang chủ banner/' . $path;
+    }
+    if (strpos($path, '/') === false && preg_match('/^[a-zA-Z0-9_.-]+\\.(jpg|jpeg|png|webp)$/i', $base)) {
+        return '../Trang chủ banner/images/' . rawurlencode($base);
+    }
+
+    return '../Trang chủ banner/images/san1.jpg';
 }
 function flash($message, $type = 'success') {
     $_SESSION['flash'] = [
@@ -515,7 +518,7 @@ if ($reviewResult) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Đặt sân thể thao VAA</title>
-    <link rel="stylesheet" href="style_dat_san1.css?v=20261130-ajax-cart">
+    <link rel="stylesheet" href="style_dat_san1.css?v=20261130-ajax-cart-image">
 </head>
 <body>
 <header>
