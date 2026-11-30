@@ -8,6 +8,41 @@ header("Content-Type: text/html; charset=UTF-8");
 // ========================================================
 
 require_once 'connect.php';
+
+/**
+ * Chuyển đường dẫn ảnh lưu trong san.hinh_anh thành URL dùng được trên trang chủ.
+ * Ảnh do chủ sân tải lên nằm trong admin/uploads/san; ảnh mẫu cũ nằm trong images/.
+ */
+function public_court_image_url($storedPath, int $courtId = 1): string {
+    $storedPath = trim((string)$storedPath);
+    $fallback = 'images/san' . max(1, $courtId) . '.jpg';
+
+    if ($storedPath === '') return $fallback;
+    if (preg_match('~^https?://~i', $storedPath)) return $storedPath;
+
+    $path = str_replace('\\\\', '/', $storedPath);
+    $base = basename($path);
+
+    // Tên file do admin/db.php sinh ra khi upload: 24 ký tự hex + phần mở rộng.
+    if (preg_match('/^[a-f0-9]{24}\\.(jpg|png|webp)$/i', $base)) {
+        return '../admin/uploads/san/' . rawurlencode($base);
+    }
+
+    // Tương thích dữ liệu cũ có lưu kèm uploads/san/ hoặc admin/uploads/san/.
+    if (preg_match('~(?:^|/)uploads/san/([^/]+)$~i', $path, $m)) {
+        return '../admin/uploads/san/' . rawurlencode(basename($m[1]));
+    }
+
+    // Ảnh mẫu cũ nằm trong Trang chủ banner/images/.
+    if (preg_match('~^images/[a-zA-Z0-9_.-]+$~', $path)) {
+        return $path;
+    }
+    if (strpos($path, '/') === false && preg_match('/^[a-zA-Z0-9_.-]+\\.(jpg|jpeg|png|webp)$/i', $base)) {
+        return 'images/' . rawurlencode($base);
+    }
+
+    return $fallback;
+}
 $isCustomer = ($_SESSION['vai_tro'] ?? '') === 'Khách hàng' && !empty($_SESSION['idKH']);
 $projectPath = rtrim(dirname(dirname($_SERVER['SCRIPT_NAME'] ?? '')), '/');
 $cartTarget = '../giỏ hàng, thanh toán/cart.php';
@@ -979,7 +1014,7 @@ $filter_desc = implode(' · ', $filter_parts);
                         $court_name = isset($court['ten_san']) ? $court['ten_san'] : $court['loai_san'];
                         $court_id = (int)($court['ma_san'] ?? 1);
                         // Ảnh được đặt trong Trang chủ banner/images với tên san1.jpg ... san10.jpg
-                        $court_img = 'images/san' . $court_id . '.jpg';
+                        $court_img = public_court_image_url($court['hinh_anh'] ?? '', $court_id);
                         $court_price = number_format($court['gia'], 0, ',', '.');
                         $court_address = isset($court['dia_chi']) ? $court['dia_chi'] : 'TP. Hồ Chí Minh';
                         $detailUrl = '../chi tiết sân/dat_san.php?ma_san=' . $court_id . ($ngay_dat !== '' ? '&ngay=' . urlencode($ngay_dat) : '');
@@ -987,7 +1022,7 @@ $filter_desc = implode(' · ', $filter_parts);
                         $bookingUrl = $isCustomer ? $detailUrl : '../Đăng nhập/dangnhap.php?notice=book&return=' . rawurlencode($returnPath);
                     ?>
                     <div class="court-card">
-                        <!-- Khung hình ảnh (Sử dụng ảnh nội bộ trong thư mục images/) -->
+                        <!-- Ảnh lấy từ san.hinh_anh: ảnh chủ sân tải lên hoặc ảnh mẫu trong images/. -->
                         <div class="court-thumb">
                             <a class="court-detail-link" href="<?= htmlspecialchars($detailUrl, ENT_QUOTES, 'UTF-8') ?>">
                             <img src="<?php echo htmlspecialchars($court_img); ?>" 
