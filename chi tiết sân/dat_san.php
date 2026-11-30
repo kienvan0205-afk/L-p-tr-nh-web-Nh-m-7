@@ -257,6 +257,7 @@ $date = $_POST['ngay'] ?? $_GET['ngay'] ?? date('Y-m-d');
 $start = $_POST['gioBatDau'] ?? '';
 $end = $_POST['gioKetThuc'] ?? '';
 $action = $_POST['action'] ?? '';
+$isAjaxRequest = strtolower((string)($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest';
 /*
 |--------------------------------------------------------------------------
 | XỬ LÝ THÊM VÀO GIỎ HÀNG
@@ -419,8 +420,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 exit;
             }
 
-            // Thêm vào giỏ hàng: ở lại trang chi tiết, hiển thị thông báo và cập nhật badge sau redirect.
+            // Thêm vào giỏ hàng bằng AJAX: không tải lại trang, trả số lượng mới cho biểu tượng giỏ hàng.
             if ($action === 'add') {
+                if ($isAjaxRequest) {
+                    header('Content-Type: application/json; charset=utf-8');
+                    echo json_encode([
+                        'success' => true,
+                        'message' => 'Đã thêm sân vào giỏ hàng.',
+                        'cartCount' => $cartCount
+                    ], JSON_UNESCAPED_UNICODE);
+                    exit;
+                }
                 flash('Đã thêm sân vào giỏ hàng.', 'success');
                 redirect_self($selectedCourt);
             }
@@ -434,6 +444,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             exit;
         }
     } catch (Throwable $e) {
+        if ($isAjaxRequest && $action === 'add') {
+            http_response_code(422);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode([
+                'success' => false,
+                'message' => $e->getMessage()
+            ], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
         $notice = [
             'message' => $e->getMessage(),
             'type' => 'error'
@@ -496,25 +515,19 @@ if ($reviewResult) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Đặt sân thể thao VAA</title>
-    <link rel="stylesheet" href="style_dat_san1.css?v=20261130">
+    <link rel="stylesheet" href="style_dat_san1.css?v=20261130-ajax-cart">
 </head>
 <body>
 <header>
     <nav>
         <div class="menu">
             <a href="../Trang chủ banner/index.php">Trang chủ</a>
-            <a href="dat_san.php">Đặt sân</a>
-            <a href="lien-he.php">Liên hệ</a>
         </div>
+        <a href="../giỏ hàng, thanh toán/cart.php" class="gio-hang-menu" id="gioHang" aria-label="Mở giỏ hàng">
+            🛒 Giỏ hàng <span id="cartCount"><?php echo (int)$cartCount; ?></span>
+        </a>
     </nav>
 </header>
-<!-- NÚT GIỎ HÀNG NỔI -->
-<a href="../giỏ hàng, thanh toán/cart.php" class="gio-hang" id="gioHang">
-    🛒 Giỏ hàng
-    <span>
-        <?php echo (int)$cartCount; ?>
-    </span>
-</a>
 <!-- THÔNG TIN SÂN ĐƯỢC CHỌN -->
 <div class="khung">
     <div class="hinh-san">
@@ -1010,47 +1023,103 @@ var priceData = <?php
 (function () {
     var form = document.getElementById('formDatSan');
     if (!form) return;
-    var submitting = false;
+
     var actionInput = document.getElementById('actionDatSan');
-    form.addEventListener('submit', function (event) {
-        if (submitting) return;
-        var button = event.submitter;
-        if (!button) return;
-        event.preventDefault();
-        actionInput.value = button.id === 'btnThanhToanNhanh' ? 'quick_checkout' : 'add';
+    var addButton = document.getElementById('btnThemGio');
+    var cart = document.getElementById('gioHang');
+    var cartCount = document.getElementById('cartCount');
 
-        // Thanh toán nhanh: ghi giỏ hàng rồi chuyển thẳng tới bước xác nhận đơn.
-        if (button.id === 'btnThanhToanNhanh') {
-            submitting = true;
-            form.submit();
+    function showCartMessage(message, isError) {
+        var toast = document.getElementById('cartToast');
+        if (!toast) {
+            toast = document.createElement('div');
+            toast.id = 'cartToast';
+            toast.className = 'cart-toast';
+            toast.setAttribute('role', 'status');
+            document.body.appendChild(toast);
+        }
+        toast.textContent = message;
+        toast.classList.toggle('is-error', !!isError);
+        toast.classList.add('is-visible');
+        clearTimeout(toast._hideTimer);
+        toast._hideTimer = setTimeout(function () {
+            toast.classList.remove('is-visible');
+        }, 2600);
+    }
+
+    function flyToCart(button, newCount) {
+        if (!cart) {
+            if (cartCount) cartCount.textContent = newCount;
             return;
         }
 
-        var cart = document.querySelector('.gio-hang');
-        var buttonRect = button.getBoundingClientRect();
-        var cartRect = cart ? cart.getBoundingClientRect() : null;
-        if (!cartRect) {
-            submitting = true;
-            form.submit();
-            return;
-        }
+        var from = button.getBoundingClientRect();
+        var to = cart.getBoundingClientRect();
         var dot = document.createElement('div');
         dot.className = 'hieu-ung-bay';
         dot.textContent = '+1';
-        dot.style.left = buttonRect.left + 'px';
-        dot.style.top = buttonRect.top + 'px';
+        dot.style.left = (from.left + from.width / 2) + 'px';
+        dot.style.top = (from.top + from.height / 2) + 'px';
         document.body.appendChild(dot);
-        setTimeout(function () {
-            dot.style.left = cartRect.left + 'px';
-            dot.style.top = cartRect.top + 'px';
+
+        requestAnimationFrame(function () {
+            dot.style.left = (to.left + to.width / 2) + 'px';
+            dot.style.top = (to.top + to.height / 2) + 'px';
             dot.style.opacity = '0';
-            dot.style.transform = 'scale(.3)';
-        }, 30);
+            dot.style.transform = 'translate(-50%, -50%) scale(.25)';
+        });
+
         setTimeout(function () {
             dot.remove();
-            submitting = true;
+            if (cartCount) cartCount.textContent = newCount;
+            cart.classList.remove('cart-bump');
+            void cart.offsetWidth;
+            cart.classList.add('cart-bump');
+        }, 620);
+    }
+
+    form.addEventListener('submit', async function (event) {
+        var button = event.submitter;
+        if (!button) return;
+
+        event.preventDefault();
+        actionInput.value = button.id === 'btnThanhToanNhanh' ? 'quick_checkout' : 'add';
+
+        // Giữ nguyên luồng thanh toán nhanh: POST và chuyển đến trang xác nhận đơn.
+        if (button.id === 'btnThanhToanNhanh') {
             form.submit();
-        }, 450);
+            return;
+        }
+
+        var originalText = addButton ? addButton.textContent : button.textContent;
+        button.disabled = true;
+        button.classList.add('is-loading');
+
+        try {
+            var response = await fetch(window.location.href.split('#')[0], {
+                method: 'POST',
+                body: new FormData(form),
+                credentials: 'same-origin',
+                headers: {
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'Accept': 'application/json'
+                }
+            });
+
+            var data = await response.json();
+            if (!response.ok || !data.success) {
+                throw new Error(data.message || 'Không thể thêm sân vào giỏ hàng.');
+            }
+
+            flyToCart(button, Number(data.cartCount) || 0);
+            showCartMessage(data.message || 'Đã thêm sân vào giỏ hàng.', false);
+        } catch (error) {
+            showCartMessage(error.message || 'Có lỗi xảy ra. Vui lòng thử lại.', true);
+        } finally {
+            button.disabled = false;
+            button.classList.remove('is-loading');
+            if (addButton) addButton.textContent = originalText;
+        }
     });
 })();
 
